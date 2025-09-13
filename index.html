@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Doubling Merge Game</title>
+    <style>
+        body {
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            font-family: Arial, sans-serif;
+            flex-direction: column;
+        }
+
+        #game-container {
+            border: 2px solid #333;
+            background-color: #fff;
+            position: relative;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        #game-info {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        #game-title {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        #score-display, #coin-bank {
+            font-size: 2em;
+            font-weight: bold;
+            color: #4CAF50;
+            margin-top: 5px;
+        }
+        
+        #coin-bank {
+            color: #f39c12;
+            margin-top: 0;
+        }
+
+        #next-number-display {
+            font-size: 1.2em;
+            color: #555;
+            margin-top: 10px;
+        }
+        
+        #button-container {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .game-button {
+            padding: 10px 20px;
+            font-size: 1em;
+            cursor: pointer;
+            border: 2px solid #3498db;
+            background-color: #ecf0f1;
+            color: #3498db;
+            border-radius: 5px;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        .game-button:disabled {
+            border-color: #bdc3c7;
+            color: #bdc3c7;
+            cursor: not-allowed;
+        }
+
+        .game-button:not(:disabled) {
+            background-color: #3498db;
+            color: #fff;
+        }
+
+        #daily-bonus-button {
+            background-color: #f39c12;
+            border-color: #f39c12;
+            color: #fff;
+        }
+
+        #daily-bonus-button:disabled {
+            background-color: #bdc3c7;
+            border-color: #bdc3c7;
+        }
+
+
+        #color-switch-button {
+            font-size: 1.5em;
+            cursor: pointer;
+            background: none;
+            border: none;
+            padding: 0;
+            transition: transform 0.2s ease-in-out;
+        }
+
+        #color-switch-button:hover {
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-info">
+        <div id="game-title">
+            <h1>Doubling Merge</h1>
+            <button id="color-switch-button">🎨</button>
+        </div>
+        <div id="score-display">Score: 0</div>
+        <div id="coin-bank">Coins: 0</div>
+        <div id="next-number-display">Next: </div>
+        <div id="button-container">
+            <button id="spin-button" class="game-button" disabled>Spin Wheel (5 coins)</button>
+            <button id="daily-bonus-button" class="game-button">Daily Bonus</button>
+        </div>
+        <a href="2048.html"><button class="game-button" style="margin-top: 10px;">Switch to 2048</button></a>
+    </div>
+    <canvas id="game-canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score-display');
+        const coinBankDisplay = document.getElementById('coin-bank');
+        const nextNumberDisplay = document.getElementById('next-number-display');
+        const spinButton = document.getElementById('spin-button');
+        const dailyBonusButton = document.getElementById('daily-bonus-button');
+        const colorSwitchButton = document.getElementById('color-switch-button');
+
+        const CANVAS_WIDTH = 300;
+        const CANVAS_HEIGHT = 500;
+        const GRID_ROWS = 10;
+        const GRID_COLS = 6;
+        const CELL_SIZE = CANVAS_WIDTH / GRID_COLS;
+
+        canvas.width = CANVAS_WIDTH;
+        canvas.height = CANVAS_HEIGHT;
+        gameContainer.style.width = CANVAS_WIDTH + 'px';
+        gameContainer.style.height = CANVAS_HEIGHT + 'px';
+
+        let shapes = [];
+        let coins = [];
+        let score = 0;
+        let coinCount = 0;
+        let nextNumber = getRandomNumber();
+        let droppingShape = null;
+        let gameOver = false;
+        let gameState = 'playing'; // 'playing', 'spinning'
+        const merging = new Set();
+        const coinSpawnInterval = 5000;
+        let lastCoinSpawnTime = 0;
+        let animationFrame = 0;
+
+        const coinsToSpin = 5;
+        const dailyBonusCoins = 10;
+        let wheelAngle = 0;
+        let spinSpeed = 0;
+        const prizeMapping = [
+            { prize: 'Bomb', weight: 1, color: '#e74c3c' },
+            { prize: 'Wildcard', weight: 1, color: '#f1c40f' },
+            { prize: '+100', weight: 2, color: '#2ecc71' },
+            { prize: '256', weight: 0.5, color: '#9b59b6' },
+            { prize: '+50', weight: 3, color: '#3498db' },
+        ];
+
+        let colors = {
+            1: '#800080', 2: '#008000', 4: '#FFA500', 8: '#0000FF', 16: '#FF0000', 32: '#FFFFFF', 64: '#A52A2A', 128: '#FFFF00', 256: '#d35400', 512: '#c0392b', 1024: '#8e44ad', 2048: '#2980b9'
+        };
+
+        const colorPalettes = [
+            { 1: '#800080', 2: '#008000', 4: '#FFA500', 8: '#0000FF', 16: '#FF0000', 32: '#FFFFFF', 64: '#A52A2A', 128: '#FFFF00', 256: '#d35400', 512: '#c0392b', 1024: '#8e44ad', 2048: '#2980b9' },
+            { 1: '#FFA500', 2: '#0000FF', 4: '#FFFFFF', 8: '#008000', 16: '#FF0000', 32: '#800080', 64: '#FFFF00', 128: '#A52A2A', 256: '#d35400', 512: '#c0392b', 1024: '#8e44ad', 2048: '#2980b9' },
+            { 1: '#FF0000', 2: '#FFA500', 4: '#FFFF00', 8: '#008000', 16: '#0000FF', 32: '#800080', 64: '#FFFFFF', 128: '#A52A2A', 256: '#d35400', 512: '#c0392b', 1024: '#455a64', 2048: '#546e7a' }
+        ];
+
+        function switchColors() {
+            let newPalette = colors;
+            while (newPalette === colors) {
+                newPalette = colorPalettes[Math.floor(Math.random() * colorPalettes.length)];
+            }
+            colors = newPalette;
+            
+            shapes.forEach(shape => {
+                if (shape.type === 'number') {
+                    shape.color = colors[shape.number] || '#333';
+                }
+            });
+            nextNumberDisplay.textContent = `Next: ${nextNumber}`;
+        }
+
+        function getRandomNumber() {
+            const numbers = [1, 2, 4, 8, 16];
+            const weights = [0.5, 0.3, 0.1, 0.07, 0.03];
+            let sum = 0;
+            let r = Math.random();
+            for (let i = 0; i < weights.length; i++) {
+                sum += weights[i];
+                if (r < sum) return numbers[i];
+            }
+            return numbers[0];
+        }
+
+        function getSizeForNumber(number) {
+            return 12 + Math.log2(number) * 2.5;
+        }
+
+        function createShape(x, y, number, isFalling = false, type = 'number') {
+            const size = getSizeForNumber(number);
+            return { x, y, size, number, color: colors[number] || '#333', vy: 0, isFalling, type };
+        }
+
+        function createCoin(x, y) {
+            return { x, y, radius: 8, color: 'gold', isCollected: false };
+        }
+
+        function drawGrid() {
+            ctx.strokeStyle = '#ddd';
+            ctx.lineWidth = 1;
+
+            for (let i = 0; i <= GRID_ROWS; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, i * CELL_SIZE);
+                ctx.lineTo(CANVAS_WIDTH, i * CELL_SIZE);
+                ctx.stroke();
+            }
+
+            for (let i = 0; i <= GRID_COLS; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * CELL_SIZE, 0);
+                ctx.lineTo(i * CELL_SIZE, CANVAS_HEIGHT);
+                ctx.stroke();
+            }
+        }
+
+        function drawShapes() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#f9f9f9';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            drawGrid();
+
+            ctx.strokeStyle = 'red';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 40);
+            ctx.lineTo(canvas.width, 40);
+            ctx.stroke();
+
+            shapes.forEach(shape => {
+                const drawSize = shape.size * 2;
+                ctx.beginPath();
+                ctx.rect(shape.x - drawSize / 2, shape.y - drawSize / 2, drawSize, drawSize);
+                ctx.fillStyle = shape.color;
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.stroke();
+
+                if (shape.type === 'number') {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = `${Math.min(drawSize * 0.4, 25)}px Arial`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(shape.number, shape.x, shape.y);
+                } else if (shape.type === 'bomb') {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = `${Math.min(drawSize * 0.4, 25)}px Arial`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('💣', shape.x, shape.y);
+                } else if (shape.type === 'wildcard') {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = `${Math.min(drawSize * 0.4, 25)}px Arial`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('⭐', shape.x, shape.y);
+                }
+            });
+
+            coins.forEach(coin => {
+                ctx.beginPath();
+                ctx.arc(coin.x, coin.y, coin.radius, 0, Math.PI * 2);
+                ctx.fillStyle = coin.color;
+                ctx.fill();
+                ctx.strokeStyle = 'gold';
+                ctx.stroke();
+            });
+        }
+
+        function drawWheel() {
+            const wheelX = CANVAS_WIDTH / 2;
+            const wheelY = CANVAS_HEIGHT / 2;
+            const wheelRadius = 100;
+            const segmentAngle = (2 * Math.PI) / prizeMapping.length;
+            let startAngle = wheelAngle;
+            let endAngle;
+            
+            ctx.save();
+            ctx.translate(wheelX, wheelY);
+            ctx.rotate(wheelAngle);
+
+            for (let i = 0; i < prizeMapping.length; i++) {
+                const prize = prizeMapping[i];
+                endAngle = startAngle + segmentAngle;
+
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, wheelRadius, startAngle, endAngle);
+                ctx.closePath();
+                ctx.fillStyle = prize.color;
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.stroke();
+
+                ctx.save();
+                ctx.rotate(startAngle + segmentAngle / 2);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(prize.prize, wheelRadius * 0.6, 0);
+                ctx.restore();
+                
+                startAngle = endAngle;
+            }
+
+            ctx.restore();
+
+            // Draw center pin
+            ctx.beginPath();
+            ctx.arc(wheelX, wheelY, 20, 0, Math.PI * 2);
+            ctx.fillStyle = 'white';
+            ctx.fill();
+            ctx.strokeStyle = '#333';
+            ctx.stroke();
+            ctx.fillStyle = '#333';
+            ctx.font = 'bold 16px Arial';
+            ctx.fillText('SPIN', wheelX, wheelY + 3);
+
+            // Draw indicator
+            ctx.beginPath();
+            ctx.moveTo(wheelX, wheelY - wheelRadius - 10);
+            ctx.lineTo(wheelX - 10, wheelY - wheelRadius - 25);
+            ctx.lineTo(wheelX + 10, wheelY - wheelRadius - 25);
+            ctx.closePath();
+            ctx.fillStyle = 'gold';
+            ctx.fill();
+        }
+
+        function updateShapes() {
+            shapes.forEach(shape => {
+                shape.vy += 0.5;
+                shape.y += shape.vy;
+
+                if (shape.y + shape.size >= canvas.height) {
+                    shape.y = canvas.height - shape.size;
+                    shape.vy = 0;
+                }
+                
+                shapes.forEach(other => {
+                    if (shape !== other) {
+                        const dx = other.x - shape.x;
+                        const dy = other.y - shape.y;
+                        const distance = Math.sqrt(dx * dx + dy * dy);
+                        const minDistance = shape.size + other.size;
+
+                        if (distance < minDistance) {
+                            const angle = Math.atan2(dy, dx);
+                            const overlap = minDistance - distance;
+                            shape.x -= Math.cos(angle) * overlap / 2;
+                            shape.y -= Math.sin(angle) * overlap / 2;
+                            other.x += Math.cos(angle) * overlap / 2;
+                            other.y += Math.sin(angle) * overlap / 2;
+
+                            if (shape.type === 'number' && other.type === 'number' && shape.number === other.number && !merging.has(shape) && !merging.has(other)) {
+                                merging.add(shape);
+                                merging.add(other);
+                                shapes = shapes.filter(c => c !== shape && c !== other);
+                                const mergedNumber = shape.number * 2;
+                                const mergedShape = createShape((shape.x + other.x) / 2, (shape.y + other.y) / 2, mergedNumber, true);
+                                shapes.push(mergedShape);
+                                score += mergedNumber;
+                                scoreDisplay.textContent = `Score: ${score}`;
+                                merging.delete(shape);
+                                merging.delete(other);
+                            } else if ((shape.type === 'wildcard' || other.type === 'wildcard') && !merging.has(shape) && !merging.has(other)) {
+                                const wildcard = shape.type === 'wildcard' ? shape : other;
+                                const otherShape = shape.type === 'wildcard' ? other : shape;
+                                merging.add(wildcard);
+                                merging.add(otherShape);
+                                shapes = shapes.filter(c => c !== wildcard && c !== otherShape);
+                                const mergedNumber = otherShape.number * 2;
+                                const mergedShape = createShape((wildcard.x + otherShape.x) / 2, (wildcard.y + otherShape.y) / 2, mergedNumber, true);
+                                shapes.push(mergedShape);
+                                score += mergedNumber;
+                                scoreDisplay.textContent = `Score: ${score}`;
+                                merging.delete(wildcard);
+                                merging.delete(otherShape);
+                            } else if ((shape.type === 'bomb' || other.type === 'bomb') && !merging.has(shape) && !merging.has(other)) {
+                                const bomb = shape.type === 'bomb' ? shape : other;
+                                shapes = shapes.filter(c => {
+                                    const dist = Math.sqrt(Math.pow(c.x - bomb.x, 2) + Math.pow(c.y - bomb.y, 2));
+                                    return dist > 120;
+                                });
+                                score += 50;
+                                scoreDisplay.textContent = `Score: ${score}`;
+                            }
+                        }
+                    }
+                });
+            });
+
+            shapes.forEach(shape => {
+                if (shape.y - shape.size < 40) {
+                    gameOver = true;
+                    alert(`Game Over! Your final score is: ${score}`);
+                }
+            });
+        }
+
+        function gameLoop(timestamp) {
+            if (gameOver) return;
+            animationFrame++;
+
+            if (gameState === 'playing') {
+                updateShapes();
+                drawShapes();
+
+                if (timestamp - lastCoinSpawnTime > coinSpawnInterval) {
+                    const coinX = Math.random() * (CANVAS_WIDTH - 16) + 8;
+                    const coinY = Math.random() * (CANVAS_HEIGHT - 60) + 50;
+                    coins.push(createCoin(coinX, coinY));
+                    lastCoinSpawnTime = timestamp;
+                }
+            } else if (gameState === 'spinning') {
+                drawShapes();
+                drawWheel();
+                
+                spinSpeed *= 0.98;
+                wheelAngle += spinSpeed;
+                
+                if (spinSpeed < 0.005) {
+                    gameState = 'playing';
+                    spinSpeed = 0;
+                    determinePrize();
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function determinePrize() {
+            let totalWeight = 0;
+            const normalizedAngle = wheelAngle % (2 * Math.PI);
+            const segmentAngle = (2 * Math.PI) / prizeMapping.length;
+            const prizeIndex = Math.floor(normalizedAngle / segmentAngle);
+            const prize = prizeMapping[prizeIndex];
+
+            switch(prize.prize) {
+                case 'Bomb':
+                    shapes.push(createShape(CANVAS_WIDTH / 2, 0, 1, true, 'bomb'));
+                    break;
+                case 'Wildcard':
+                    shapes.push(createShape(CANVAS_WIDTH / 2, 0, 1, true, 'wildcard'));
+                    break;
+                case '+100':
+                    score += 100;
+                    scoreDisplay.textContent = `Score: ${score}`;
+                    break;
+                case '256':
+                    shapes.push(createShape(CANVAS_WIDTH / 2, 0, 256, true));
+                    break;
+                case '+50':
+                    score += 50;
+                    scoreDisplay.textContent = `Score: ${score}`;
+                    break;
+            }
+        }
+
+        function updateDailyBonusButton() {
+            const lastBonusTime = localStorage.getItem('lastBonusTime');
+            const now = Date.now();
+            const oneDay = 24 * 60 * 60 * 1000;
+
+            if (lastBonusTime) {
+                const timePassed = now - parseInt(lastBonusTime);
+                if (timePassed >= oneDay) {
+                    dailyBonusButton.disabled = false;
+                    dailyBonusButton.textContent = 'Daily Bonus (READY!)';
+                } else {
+                    dailyBonusButton.disabled = true;
+                    const timeLeft = oneDay - timePassed;
+                    const hours = Math.floor(timeLeft / (1000 * 60 * 60));
+                    const minutes = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
+                    const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000);
+                    dailyBonusButton.textContent = `Next Bonus: ${hours}h ${minutes}m ${seconds}s`;
+                }
+            } else {
+                dailyBonusButton.disabled = false;
+                dailyBonusButton.textContent = 'Daily Bonus (READY!)';
+            }
+        }
+
+        function updateCoinBankDisplay() {
+            coinBankDisplay.textContent = `Coins: ${coinCount}`;
+            spinButton.textContent = `Spin Wheel (${coinsToSpin - coinCount} coins)`;
+            if (coinCount >= coinsToSpin) {
+                spinButton.disabled = false;
+                spinButton.textContent = `Spin Wheel (READY!)`;
+            } else {
+                spinButton.disabled = true;
+            }
+        }
+
+        dailyBonusButton.addEventListener('click', () => {
+            if (!dailyBonusButton.disabled) {
+                coinCount += dailyBonusCoins;
+                localStorage.setItem('lastBonusTime', Date.now());
+                alert(`You've received ${dailyBonusCoins} coins!`);
+                updateDailyBonusButton();
+                updateCoinBankDisplay();
+            }
+        });
+        
+        setInterval(updateDailyBonusButton, 1000);
+        updateDailyBonusButton();
+
+        canvas.addEventListener('click', (event) => {
+            if (gameState !== 'playing' || gameOver) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const clickX = event.clientX - rect.left;
+            const clickY = event.clientY - rect.top;
+
+            for (let i = coins.length - 1; i >= 0; i--) {
+                const coin = coins[i];
+                const dist = Math.sqrt(Math.pow(clickX - coin.x, 2) + Math.pow(clickY - coin.y, 2));
+                if (dist < coin.radius) {
+                    coinCount += 1;
+                    coins.splice(i, 1);
+                    updateCoinBankDisplay();
+                    return;
+                }
+            }
+
+            const r = Math.random();
+            let newShape;
+            if (r < 0.05) {
+                if (Math.random() < 0.5) {
+                    newShape = createShape(clickX, 0, 1, true, 'bomb');
+                } else {
+                    newShape = createShape(clickX, 0, 1, true, 'wildcard');
+                }
+            } else {
+                newShape = createShape(clickX, 0, nextNumber, true);
+            }
+            shapes.push(newShape);
+            nextNumber = getRandomNumber();
+            nextNumberDisplay.textContent = `Next: ${nextNumber}`;
+        });
+
+        spinButton.addEventListener('click', () => {
+            if (gameState === 'playing' && coinCount >= coinsToSpin) {
+                coinCount -= coinsToSpin;
+                updateCoinBankDisplay();
+                gameState = 'spinning';
+                spinSpeed = Math.random() * 0.2 + 0.1;
+            }
+        });
+        
+        colorSwitchButton.addEventListener('click', () => {
+            if (gameState === 'playing') {
+                switchColors();
+            }
+        });
+
+        nextNumberDisplay.textContent = `Next: ${nextNumber}`;
+        updateCoinBankDisplay();
+        gameLoop(0);
+    </script>
+</body>
+</html>
